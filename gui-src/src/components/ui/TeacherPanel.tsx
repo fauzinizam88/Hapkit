@@ -292,7 +292,7 @@ export function TeacherPanel(p: Props) {
             <p>Connecting, Stop and switching laws send <span className="font-mono text-ink">W3,0,2000000000,-2000000000,8</span>: Law 3 with no stiffness and walls out of reach, so the motor gives no force until Start.</p>
           </div>
         </details>
-        <details className="py-4">
+        <details className="border-b border-rule py-4">
           <summary className={`cursor-pointer rounded-md ${focus} font-display text-[15px] font-semibold`}>About the hardware</summary>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Controller</dt><dd>Arduino Uno R4 Minima</dd>
@@ -300,6 +300,19 @@ export function TeacherPanel(p: Props) {
             <dt className="text-muted">Motor driver</dt><dd>Cytron MDD3A</dd>
             <dt className="text-muted">Motor limits</dt><dd>Set in the firmware: ±{L1_MAX_SPEED} (Law 1 walls), ±{L2_MAX_FORCE} (Law 2), ±{L3_MAX_FORCE} (Law 3), out of 255</dd>
           </dl>
+        </details>
+        <details className="py-4">
+          <summary className={`cursor-pointer rounded-md ${focus} font-display text-[15px] font-semibold`}>Contact</summary>
+          <div className="mt-2 space-y-3 text-sm">
+            <div>
+              <p className="font-semibold">Ir. Dr. Muhammad Iftishah Bin Ramdan</p>
+              <p className="select-text font-mono text-muted">shahramdan@usm.my</p>
+            </div>
+            <div>
+              <p className="font-semibold">School of Mechanical Engineering</p>
+              <p className="text-muted">Tuanku Syed Sirajuddin Engineering Campus, 14300, Nibong Tebal, Pulau Pinang</p>
+            </div>
+          </div>
         </details>
       </div>
     </aside>
