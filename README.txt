@@ -27,6 +27,9 @@ firmware: re-flash the board (section 3) when upgrading from 1.0.0.
                                         the installer (for developers).
 * gui-src/                           -> Source code of the desktop app
                                         (for developers).
+* run-local.bat                      -> Builds and runs the app from source
+                                        (for developers; needs Node.js).
+                                        Students should use the installer.
 
 ------------------------------------------------------------------------
 2. INSTALLATION STEPS
@@ -84,5 +87,12 @@ screen (or use the left and right arrow keys) instead of turning the knob.
 
 * The motor pushes when it should not: press "Stop". The reset button
   on the Hapkit also re-zeroes the knob and restarts the current law.
+
+* Contact (also shown in the app: Teacher > Contact):
+    Ir. Dr. Muhammad Iftishah Bin Ramdan
+    shahramdan@usm.my
+    School of Mechanical Engineering
+    Tuanku Syed Sirajuddin Engineering Campus, 14300, Nibong Tebal,
+    Pulau Pinang
 
 ========================================================================
