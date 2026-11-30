@@ -42,5 +42,5 @@ npm run test:e2e    # Playwright end-to-end tests
 
 ## Contact
 
-Ir. Dr. Muhammad Iftishah Bin Ramdan, shahramdan@usm.my
+Ir. Dr. Muhammad Iftishah Bin Ramdan, <shahramdan@usm.my>
 School of Mechanical Engineering, Tuanku Syed Sirajuddin Engineering Campus, 14300, Nibong Tebal, Pulau Pinang
