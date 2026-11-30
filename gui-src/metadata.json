@@ -1,0 +1,6 @@
+{
+  "name": "HapticForce Engine",
+  "description": "An educational haptic design dashboard utilizing the Web Serial API to model classical mechanics and control physical haptic devices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

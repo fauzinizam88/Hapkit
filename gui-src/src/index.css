@@ -1,0 +1,76 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+@import "tailwindcss";
+
+/*
+ * Design tokens: the single source of colour, type, shape and motion.
+ * Values come from DESIGN.md (repo root). Change them there first.
+ */
+@theme static { /* static: emit every token, so JS (theme.ts) and the 3D scene can read them */
+  /* type (fonts are bundled via @fontsource in main.tsx; no CDN) */
+  --font-sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Lexend", "Atkinson Hyperlegible Next", ui-sans-serif, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+
+  /* colour */
+  --color-wall: #dfe9ef;      /* classroom wall behind the scene */
+  --color-card: #ffffff;
+  --color-chip: #eef2f5;
+  --color-chip-hover: #e3e9ee;
+  --color-rule: #dfe5ea;      /* chart baseline, dividers */
+  --color-ink: #1d2a33;
+  --color-muted: #52616b;
+  --color-accent: #d33a3f;    /* = Law 1, main action, motor push */
+  --color-law1: #d33a3f;
+  --color-law1-soft: #fbeaea;
+  --color-law2: #e39a1b;      /* scene / fills */
+  --color-law2-text: #9a6200; /* text form, 4.5:1 on white */
+  --color-law2-soft: #fbf1df;
+  --color-law3: #2f7d4f;
+  --color-law3-soft: #e4f1e9;
+  --color-hand: #0d7f6f;      /* your push */
+  --color-danger: #b42318;
+
+  /* shape */
+  --radius-card: 16px;
+  --radius-control: 14px;
+  --radius-chip: 12px;
+  --shadow-card: 0 1px 2px rgb(29 42 51 / 0.08), 0 8px 24px rgb(29 42 51 / 0.12);
+
+  /* motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+:root {
+  --dur-press: 120ms;
+  --dur-small: 160ms;
+  --dur-sheet-in: 260ms;
+  --dur-sheet-out: 180ms;
+  --dur-camera: 600ms;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-wall); color: var(--color-ink); font-family: var(--font-sans); }
+
+/* Press feedback shared by every button in the new UI */
+.press { transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-press) var(--ease-out); }
+.press:active { transform: scale(0.97); }
+
+/* Slide-up sheet (graph) */
+.sheet { transition: transform var(--dur-sheet-out) var(--ease-out), opacity var(--dur-sheet-out) var(--ease-out); }
+.sheet[data-open="true"] { transition-duration: var(--dur-sheet-in); }
+
+/* Slide-in teacher panel */
+.drawer { transition: transform var(--dur-sheet-out) var(--ease-out), opacity var(--dur-sheet-out) var(--ease-out); }
+.drawer[data-open="true"] { transition-duration: var(--dur-sheet-in); }
+
+@media (prefers-reduced-motion: reduce) {
+  .press { transition: background-color var(--dur-press) linear; }
+  .press:active { transform: none; }
+  .sheet { transition: opacity var(--dur-sheet-in) linear; transform: none !important; }
+  .drawer { transition: opacity var(--dur-sheet-in) linear; transform: none !important; }
+}
