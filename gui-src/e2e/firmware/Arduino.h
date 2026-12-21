@@ -77,7 +77,9 @@ class String {
 class HostSerial {
  public:
   void begin(unsigned long) {}
-  explicit operator bool() const { return true; } // the host side always has the port open
+  // true while the host (the app) holds the port open with DTR raised; the
+  // harness commands #PORTCLOSE / #PORTOPEN switch it, like the app quitting
+  explicit operator bool() const;
   int available();
   int read();
   String readStringUntil(char terminator);

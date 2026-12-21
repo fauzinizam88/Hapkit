@@ -111,6 +111,33 @@ test("Law 3: no force between walls, spring force past them, capped at 140", () 
   assert.equal(lo.cmd, Math.trunc(45 + 100 * 0.55), "lower wall pushes up");
 });
 
+test("settings out of range are clamped like the firmware does", () => {
+  // Law 1: cruise above the cap runs at L1_MAX_SPEED (70), not 255
+  const s1 = firmwareReset(1);
+  const fast = { ...params, newton1: { ...params.newton1, FIXED_CRUISE_SPEED: 255 } };
+  stepFirmware(1, s1, 100, fast); // past DISTANCE_THRESHOLD: starts cruising
+  assert.equal(s1.systemState, 3);
+  assert.equal(stepFirmware(1, s1, 100, fast).motorCommand, 70);
+
+  // Law 2: a negative mass gives no force (instead of a push that speeds the knob up)
+  const s2 = firmwareReset(2);
+  const negative = { ...params, newton2: { ...params.newton2, K_reaction: -6 } };
+  for (let p = 0; p <= 600; p += 30) assert.ok(stepFirmware(2, s2, p, negative).uncapped === 0, `no force at ${p}`); // === : -0 counts
+
+  // Law 2: a filter of 1 or more is held at 0.999, so the speed estimate still decays
+  const s2b = firmwareReset(2);
+  const sticky = { ...params, newton2: { ...params.newton2, JITTER_KILL_FILTER: 1.5 } };
+  stepFirmware(2, s2b, 100, sticky);
+  assert.ok(Math.abs(s2b.smoothVelocity - 0.1) < 1e-9, "100 ticks x (1 - 0.999)");
+
+  // Law 3: negative or NaN stiffness is 0: only the 45 base push at the wall
+  for (const k of [-1, NaN]) {
+    const s3 = firmwareReset(3);
+    const r = stepFirmware(3, s3, 900, { ...params, newton3: { ...params.newton3, K_STIFF_WALL: k } });
+    assert.equal(r.motorCommand, -45);
+  }
+});
+
 test("Law 3 force saturates at L3_MAX_FORCE", () => {
   const s = firmwareReset(3);
   const r = stepFirmware(3, s, 500 + 400, { ...params, newton3: { ...params.newton3, K_STIFF_WALL: 1 } });

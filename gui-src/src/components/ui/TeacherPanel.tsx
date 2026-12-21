@@ -6,7 +6,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ActiveTab, Newton1Params, Newton2Params, Newton3Params } from "../../types";
 import { NEWTON1_DEFAULTS, NEWTON2_DEFAULTS, NEWTON3_DEFAULTS } from "../../defaults";
-import { L1_MAX_SPEED, L2_MAX_FORCE, L3_MAX_FORCE } from "../../utils/physics";
+import {
+  L1_MAX_CRUISE, L1_MAX_SPEED, L2_MAX_FORCE, L3_MAX_FORCE,
+  MAX_JITTER_FILTER, MAX_MASS_WEIGHT, MAX_RESOLUTION_DIVIDER, MAX_STIFFNESS, MAX_THRESHOLD,
+} from "../../utils/physics";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 const INT32 = 2_000_000_000; // firmware stores walls in int32
@@ -25,26 +28,26 @@ interface Field {
 
 const FIELDS: Record<1 | 2 | 3, Field[]> = {
   1: [
-    { key: "FIXED_CRUISE_SPEED", label: "Cruise speed", firmware: "FIXED_CRUISE_SPEED", kind: "int", min: 0, max: 255, note: "Motor power while cruising (0–255)." },
+    { key: "FIXED_CRUISE_SPEED", label: "Cruise speed", firmware: "FIXED_CRUISE_SPEED", kind: "int", min: 0, max: L1_MAX_CRUISE, note: `Motor power while cruising (0–${L1_MAX_CRUISE}, the firmware's safety limit).` },
     { key: "UPPER_WALL", label: "Right wall", firmware: "L1_UPPER_WALL", kind: "int", min: -INT32, max: INT32, note: "In divided units (ticks ÷ resolution divider)." },
     { key: "LOWER_WALL", label: "Left wall", firmware: "L1_LOWER_WALL", kind: "int", min: -INT32, max: INT32 },
-    { key: "RESOLUTION_DIVIDER", label: "Resolution divider", firmware: "RESOLUTION_DIVIDER", kind: "int", min: 1, max: 1000 },
-    { key: "DISTANCE_THRESHOLD", label: "Push needed to start", firmware: "DISTANCE_THRESHOLD", kind: "int", min: 0, max: 100000 },
-    { key: "DEADBAND_THRESHOLD", label: "Deadband", firmware: "DEADBAND_THRESHOLD", kind: "int", min: 0, max: 100000 },
-    { key: "UNLOCK_FORCE_THRESHOLD", label: "Pull needed to leave a wall", firmware: "L1_UNLOCK_FORCE_THRESHOLD", kind: "int", min: 0, max: 100000 },
+    { key: "RESOLUTION_DIVIDER", label: "Resolution divider", firmware: "RESOLUTION_DIVIDER", kind: "int", min: 1, max: MAX_RESOLUTION_DIVIDER },
+    { key: "DISTANCE_THRESHOLD", label: "Push needed to start", firmware: "DISTANCE_THRESHOLD", kind: "int", min: 0, max: MAX_THRESHOLD },
+    { key: "DEADBAND_THRESHOLD", label: "Deadband", firmware: "DEADBAND_THRESHOLD", kind: "int", min: 0, max: MAX_THRESHOLD },
+    { key: "UNLOCK_FORCE_THRESHOLD", label: "Pull needed to leave a wall", firmware: "L1_UNLOCK_FORCE_THRESHOLD", kind: "int", min: 0, max: MAX_THRESHOLD },
   ],
   2: [
-    { key: "K_reaction", label: "Mass weight", firmware: "HEAVY_MASS_WEIGHT", kind: "float", min: 0, max: 100, note: "Light is 0.035, Heavy is 6." },
-    { key: "JITTER_KILL_FILTER", label: "Speed smoothing", firmware: "JITTER_KILL_FILTER", kind: "float", min: 0, max: 0.999, note: "Closer to 1 is smoother but slower to react." },
+    { key: "K_reaction", label: "Mass weight", firmware: "HEAVY_MASS_WEIGHT", kind: "float", min: 0, max: MAX_MASS_WEIGHT, note: "Light is 0.035, Heavy is 6." },
+    { key: "JITTER_KILL_FILTER", label: "Speed smoothing", firmware: "JITTER_KILL_FILTER", kind: "float", min: 0, max: MAX_JITTER_FILTER, note: "Closer to 1 is smoother but slower to react." },
     { key: "UPPER_WALL", label: "Right wall", firmware: "L2_UPPER_WALL", kind: "int", min: -INT32, max: INT32, note: "In encoder ticks." },
     { key: "LOWER_WALL", label: "Left wall", firmware: "L2_LOWER_WALL", kind: "int", min: -INT32, max: INT32 },
-    { key: "UNLOCK_FORCE_THRESHOLD", label: "Pull needed to leave a wall", firmware: "L2_UNLOCK_FORCE_THRESHOLD", kind: "int", min: 0, max: 100000 },
+    { key: "UNLOCK_FORCE_THRESHOLD", label: "Pull needed to leave a wall", firmware: "L2_UNLOCK_FORCE_THRESHOLD", kind: "int", min: 0, max: MAX_THRESHOLD },
   ],
   3: [
-    { key: "K_STIFF_WALL", label: "Wall stiffness", firmware: "K_STIFF_WALL", kind: "float", min: 0, max: 10, note: "Extra push per tick pressed into the wall." },
+    { key: "K_STIFF_WALL", label: "Wall stiffness", firmware: "K_STIFF_WALL", kind: "float", min: 0, max: MAX_STIFFNESS, note: "Extra push per tick pressed into the wall." },
     { key: "UPPER_WALL", label: "Right wall", firmware: "L3_UPPER_WALL", kind: "int", min: -INT32, max: INT32, note: "In encoder ticks." },
     { key: "LOWER_WALL", label: "Left wall", firmware: "L3_LOWER_WALL", kind: "int", min: -INT32, max: INT32 },
-    { key: "UNLOCK_FORCE_THRESHOLD", label: "Unlock threshold", firmware: "L3_UNLOCK_FORCE_THRESHOLD", kind: "int", min: 0, max: 100000 },
+    // L3_UNLOCK_FORCE_THRESHOLD is still sent in the W3 line, but a spring wall has nothing to unlock: not shown
   ],
 };
 
