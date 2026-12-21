@@ -226,13 +226,3 @@ export function simTravelRange(
   return [Math.round(Math.min(lo, 0) - margin), Math.round(Math.max(hi, 0) + margin)];
 }
 
-/**
- * Handle wrapping of 12-bit magnetic encoder values (0-4095)
- * Returns the delta in continuous ticks.
- */
-export function getPositionDelta(rawNow: number, rawPrev: number): number {
-  let delta = rawNow - rawPrev;
-  if (delta > 2048) delta -= 4096;
-  else if (delta < -2048) delta += 4096;
-  return delta;
-}

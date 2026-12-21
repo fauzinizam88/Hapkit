@@ -12,8 +12,8 @@ const { version } = JSON.parse(readFileSync(new URL("../package.json", import.me
 // everything else (sources, tests, node_modules: the UI is already bundled) stays out.
 const ignore = [
   /^\/node_modules/, /^\/src/, /^\/e2e/, /^\/scripts/, /^\/test-results/, /^\/playwright-report/,
-  /^\/dist-exe/, /^\/assets/, /^\/index\.html$/, /^\/vite\.config\.ts$/, /^\/playwright\.config\.ts$/,
-  /^\/tsconfig\.json$/, /^\/README\.md$/, /^\/metadata\.json$/, /^\/bun\.lock$/, /^\/\.env/, /^\/\.gitignore$/,
+  /^\/dist-exe/, /^\/index\.html$/, /^\/vite\.config\.ts$/, /^\/playwright\.config\.ts$/,
+  /^\/tsconfig\.json$/, /^\/README\.md$/, /^\/\.env/, /^\/\.gitignore$/,
   /^\/package-lock\.json$/,
 ];
 

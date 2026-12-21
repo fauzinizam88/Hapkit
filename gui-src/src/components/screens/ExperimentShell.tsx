@@ -25,7 +25,6 @@ export interface CommonProps {
   interactive: boolean;     // can students move the object on screen? (no device, simulator on)
   running: boolean;
   fwState: number;
-  fwSmoothVelocity: number; // firmware's filtered speed (Law 2), ticks per 10 ms
   speed: number;            // ticks/s
   motorCommand: number;     // signed PWM
   history: HapticTelemetry[];

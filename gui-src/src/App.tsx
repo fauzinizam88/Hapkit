@@ -18,12 +18,11 @@ import { TeacherPanel } from "./components/ui/TeacherPanel";
 import { DeviceLostCard, SensorMissingCard } from "./components/ui/Overlay";
 import { NEWTON1_DEFAULTS, NEWTON2_DEFAULTS, NEWTON3_DEFAULTS } from "./defaults";
 import { LiveData } from "./components/stage/Stage";
+import { RELEASE_PACKET, lawPacket, parseTelemetryLine } from "./protocol";
 import {
   FirmwareState,
   LawNumber,
   SAMPLING_TIME_MS,
-  L2_MAX_FORCE,
-  L3_MAX_FORCE,
   firmwareReset,
   stepFirmware,
   stepPlant,
@@ -44,43 +43,6 @@ const HW_MAX_STEP = 4000; // ticks
 // Fastest hand speed carried into the simulated knob when the handle is let go
 const MAX_RELEASE_SPEED = 5000; // ticks/s
 
-// The firmware has no stop command. To let go of the motor on a real device,
-// send Law 3 with zero stiffness and walls far beyond any reachable position:
-// the firmware then commands 0 everywhere. Uses only the existing W3 line.
-const RELEASE_PACKET = "W3,0,2000000000,-2000000000,8\n";
-
-/**
- * Parse one line of firmware telemetry.
- * Firmware format (every 100 ms): "Position:1234,ActiveLaw:3,MotorPWM:-45,Millis:51200"
- * (Millis, the firmware's clock, was added later; older firmware omits it.)
- * A bare integer line is also accepted as a position, for older firmware.
- * Returns null for non-telemetry lines such as "[SYSTEM ARMED] ..." or "Encoder Missing!".
- */
-type TelemetryFields = { position: number; activeLaw?: number; motorPWM?: number; millis?: number };
-
-function parseTelemetryLine(line: string): TelemetryFields | null {
-  if (/^-?\d+$/.test(line)) {
-    return { position: parseInt(line, 10) };
-  }
-  let position: number | undefined;
-  let activeLaw: number | undefined;
-  let motorPWM: number | undefined;
-  let millis: number | undefined;
-  for (const part of line.split(",")) {
-    const sep = part.indexOf(":");
-    if (sep === -1) continue;
-    const key = part.slice(0, sep).trim().toLowerCase();
-    const val = parseInt(part.slice(sep + 1).trim(), 10);
-    if (isNaN(val)) continue;
-    if (key === "position") position = val;
-    else if (key === "activelaw") activeLaw = val;
-    else if (key === "motorpwm") motorPWM = val;
-    else if (key === "millis") millis = val;
-  }
-  if (position === undefined) return null;
-  return { position, activeLaw, motorPWM, millis };
-}
-
 export default function App() {
   // Navigation & View active tab
   const [activeTab, setActiveTabPrivate] = useState<ActiveTab>(ActiveTab.NEWTON_1);
@@ -92,7 +54,6 @@ export default function App() {
     reader: null,
     writer: null,
     connected: false,
-    portInfo: "Not connected",
   });
 
   // Simulator Fallback state
@@ -121,24 +82,18 @@ export default function App() {
   const [rawEncoder, setRawEncoder] = useState<number>(0);
   const [unwrappedPos, setUnwrappedPos] = useState<number>(0);
   const [velocity, setVelocity] = useState<number>(0);
-  const [acceleration, setAcceleration] = useState<number>(0);
 
-  // Active motor command state
-  const [appliedForce, setAppliedForce] = useState<number>(0); // |motor command| in PWM units
-  const [motorCommandDir, setMotorCommandDir] = useState<number>(1); // direction 0 or 1
-  const [isClamped, setIsClamped] = useState<boolean>(false);
+  // Motor command being applied (signed PWM)
   const [signedMotorCommand, setSignedMotorCommand] = useState<number>(0);
 
-  // Firmware state as seen by the simulator (systemState and ultra_smooth_velocity)
+  // Firmware systemState as seen by the simulator
   const [fwSystemState, setFwSystemState] = useState<number>(2);
-  const [fwSmoothVelocity, setFwSmoothVelocity] = useState<number>(0);
 
   // Telemetry buffer history for real-time charting overlays
   const [telemetryHistory, setTelemetryHistory] = useState<HapticTelemetry[]>([]);
 
   // Refs for tracking previous tick times and states to maintain clean integration constants
   const prevTimeRef = useRef<number>(Date.now());
-  const prevRawEncoderRef = useRef<number>(0);
   const prevUnwrappedPosRef = useRef<number>(0);
   const prevVelocityRef = useRef<number>(0);
   const activeTabRef = useRef<ActiveTab>(activeTab);
@@ -204,7 +159,6 @@ export default function App() {
     prevUnwrappedPosRef.current = 0;
     setUnwrappedPos(0);
     setFwSystemState(fwStateRef.current.systemState);
-    setFwSmoothVelocity(0);
   };
 
   // Starting the on-screen simulation acts like the device receiving the law.
@@ -360,7 +314,6 @@ export default function App() {
         reader,
         writer,
         connected: true,
-        portInfo: "Connected to Hardware",
       });
       // The motor was just released, so the experiment is stopped: Start sends the law
       setIsSimActive(false);
@@ -420,7 +373,6 @@ export default function App() {
             setUnwrappedPos(finalPos);
             const rawAngle = Math.round(((finalPos % 4096) + 4096) % 4096);
             setRawEncoder(rawAngle);
-            prevRawEncoderRef.current = rawAngle;
           }
         }
       }
@@ -467,7 +419,6 @@ export default function App() {
       reader: null,
       writer: null,
       connected: false,
-      portInfo: "Disconnected",
     });
     // Stop the experiment and start the simulated knob from 0, where the device was
     // last re-zeroed: otherwise the simulator carries on from its old, stale position.
@@ -490,18 +441,20 @@ export default function App() {
   }, []);
 
   // Isolated Upload & Sync Handler
+  // Uses the law the user last chose (activeTabRef, set on click), not the
+  // activeTab state: a law switch commits in a transition, and a Start pressed
+  // before it lands would otherwise send the previous law.
   const handleUploadSync = () => {
-    let packet = "";
+    const activeTab = activeTabRef.current;
+    const law = lawForTab(activeTab);
+    const packet = law ? lawPacket(law, { newton1, newton2, newton3 }) : "";
     if (activeTab === ActiveTab.NEWTON_1) {
-      packet = `W1,${newton1.FIXED_CRUISE_SPEED},${newton1.UPPER_WALL},${newton1.LOWER_WALL},${newton1.RESOLUTION_DIVIDER},${newton1.DISTANCE_THRESHOLD},${newton1.DEADBAND_THRESHOLD},${newton1.UNLOCK_FORCE_THRESHOLD}\n`;
       setIsNewton1Synced(true);
       addLog("sys", `Uploaded Law 1 parameters: ConstantVelocity=${newton1.FIXED_CRUISE_SPEED}, Upper=${newton1.UPPER_WALL}, Lower=${newton1.LOWER_WALL}, ResDiv=${newton1.RESOLUTION_DIVIDER}, DistTh=${newton1.DISTANCE_THRESHOLD}, Deadband=${newton1.DEADBAND_THRESHOLD}, UnlockTh=${newton1.UNLOCK_FORCE_THRESHOLD}`);
     } else if (activeTab === ActiveTab.NEWTON_2) {
-      packet = `W2,${newton2.K_reaction},${newton2.JITTER_KILL_FILTER},${newton2.UPPER_WALL},${newton2.LOWER_WALL},${newton2.UNLOCK_FORCE_THRESHOLD}\n`;
       setIsNewton2Synced(true);
       addLog("sys", `Uploaded Law 2 parameters: MassWeight=${newton2.K_reaction}, JitterFilter=${newton2.JITTER_KILL_FILTER}, Upper=${newton2.UPPER_WALL}, Lower=${newton2.LOWER_WALL}, UnlockTh=${newton2.UNLOCK_FORCE_THRESHOLD}`);
     } else if (activeTab === ActiveTab.NEWTON_3) {
-      packet = `W3,${newton3.K_STIFF_WALL},${newton3.UPPER_WALL},${newton3.LOWER_WALL},${newton3.UNLOCK_FORCE_THRESHOLD}\n`;
       setIsNewton3Synced(true);
       addLog("sys", `Uploaded Law 3 parameters: Stiffness=${newton3.K_STIFF_WALL}, Upper=${newton3.UPPER_WALL}, Lower=${newton3.LOWER_WALL}, UnlockTh=${newton3.UNLOCK_FORCE_THRESHOLD}`);
     }
@@ -538,7 +491,7 @@ export default function App() {
   // Start over: back to position 0 and the law's first state.
   const handleStartOver = () => {
     if (serialState.connected) handleUploadSync();
-    else resetSimulatedFirmware(activeTab);
+    else resetSimulatedFirmware(activeTabRef.current);
   };
 
   // Changing a setting re-sends the W line on hardware (see below), which
@@ -567,26 +520,12 @@ export default function App() {
       activeTab === ActiveTab.NEWTON_1 ? isNewton1Synced :
       activeTab === ActiveTab.NEWTON_2 ? isNewton2Synced : isNewton3Synced;
     if (!activeChanged || !(isSimActive && synced)) return;
-    if (serialState.connected && serialState.writer) {
-      let packet = "";
-      if (activeTab === ActiveTab.NEWTON_1) {
-        packet = `W1,${newton1.FIXED_CRUISE_SPEED},${newton1.UPPER_WALL},${newton1.LOWER_WALL},${newton1.RESOLUTION_DIVIDER},${newton1.DISTANCE_THRESHOLD},${newton1.DEADBAND_THRESHOLD},${newton1.UNLOCK_FORCE_THRESHOLD}\n`;
-      } else if (activeTab === ActiveTab.NEWTON_2) {
-        packet = `W2,${newton2.K_reaction},${newton2.JITTER_KILL_FILTER},${newton2.UPPER_WALL},${newton2.LOWER_WALL},${newton2.UNLOCK_FORCE_THRESHOLD}\n`;
-      } else if (activeTab === ActiveTab.NEWTON_3) {
-        packet = `W3,${newton3.K_STIFF_WALL},${newton3.UPPER_WALL},${newton3.LOWER_WALL},${newton3.UNLOCK_FORCE_THRESHOLD}\n`;
-      }
-
-      if (packet) {
-        const encoder = new TextEncoder();
-        serialState.writer.write(encoder.encode(packet))
-          .then(() => {
-            addLog("out", packet.trim());
-          })
-          .catch((err: any) => {
-            console.error("Auto-sync failed:", err);
-          });
-      }
+    const law = lawForTab(activeTab);
+    if (serialState.connected && serialState.writer && law) {
+      const packet = lawPacket(law, { newton1, newton2, newton3 });
+      serialState.writer.write(new TextEncoder().encode(packet))
+        .then(() => addLog("out", packet.trim()))
+        .catch((err: any) => addLog("sys", `Failed to send the changed setting: ${err?.message || err}`));
     }
   }, [newton1, newton2, newton3, activeTab, serialState.connected, serialState.writer]);
 
@@ -609,7 +548,6 @@ export default function App() {
       const lawRunning = law !== null && isSimActiveRef.current && isSynced;
 
       let motorCommand = 0;
-      let uncappedCommand = 0;
 
       if (!serialState.connected) {
         // Simulated device: run the firmware law every 10 ms, like the Arduino,
@@ -646,15 +584,13 @@ export default function App() {
         }
 
         motorCommand = lastFwStepRef.current.motorCommand;
-        uncappedCommand = lastFwStepRef.current.uncapped;
         unwrappedPosRef.current = simPosRef.current;
         setUnwrappedPos(simPosRef.current);
         setFwSystemState(fwStateRef.current.systemState);
-        setFwSmoothVelocity(fwStateRef.current.smoothVelocity);
       } else {
         // Hardware: the Arduino runs the law itself and reports the motor
         // command it is applying (MotorPWM). Show that.
-        motorCommand = uncappedCommand = hwMotorPWMRef.current ?? 0;
+        motorCommand = hwMotorPWMRef.current ?? 0;
       }
 
       const currentPos = unwrappedPosRef.current;
@@ -664,31 +600,16 @@ export default function App() {
       const filteredVelocity = serialState.connected
         ? hwVelRef.current
         : prevVelocityRef.current * 0.7 + rawDiff * 0.3;
-      
-      const accel = (filteredVelocity - prevVelocityRef.current) / dt;
 
       prevUnwrappedPosRef.current = currentPos;
       prevVelocityRef.current = filteredVelocity;
 
       setRawEncoder(Math.round(currentPos % 4096 < 0 ? (currentPos % 4096) + 4096 : currentPos % 4096));
       setVelocity(filteredVelocity);
-      setAcceleration(accel);
-
-      // Law 3 shows the wall's push (reaction) and its mirror (action)
-      const reactionForce = law === 3 ? motorCommand : 0;
-      const actionForce = law === 3 ? Math.abs(motorCommand) : 0;
-
-      // "Peak protection": the firmware's constrain() limit is cutting the command.
-      // On hardware only the capped value is reported, so check for the cap itself.
-      const activeClamping = serialState.connected
-        ? (law === 2 && Math.abs(motorCommand) >= L2_MAX_FORCE) ||
-          (law === 3 && Math.abs(motorCommand) >= L3_MAX_FORCE)
-        : uncappedCommand !== motorCommand;
-
-      setIsClamped(activeClamping);
-      setAppliedForce(Math.abs(motorCommand));
-      setMotorCommandDir(motorCommand >= 0 ? 1 : 0);
       setSignedMotorCommand(motorCommand);
+
+      // Law 3's graph shows the wall's push on the object (and your push as its mirror)
+      const reactionForce = law === 3 ? motorCommand : 0;
 
       liveRef.current = {
         pos: currentPos,
@@ -698,21 +619,16 @@ export default function App() {
       };
 
       // Nothing is written to the serial port here: the firmware only accepts
-      // W1/W2/W3 configuration lines, which are sent on Upload & Sync.
+      // W1/W2/W3 configuration lines, which are sent on Start and on setting changes.
 
       // Populate history buffer
       setTelemetryHistory((prev) => {
         const nextPt: HapticTelemetry = {
           timestamp: now,
-          rawEncoder: Math.round(currentPos % 4096),
           unwrappedPos: currentPos,
           velocity: filteredVelocity,
-          acceleration: accel,
-          calculatedForce: uncappedCommand,
           appliedForce: motorCommand,
-          actionForce,
           reactionForce,
-          theoreticalForce: uncappedCommand, // the law's output before its limit
         };
         return [...prev.slice(-300), nextPt]; // ~6 s at 50 Hz, for the graph sheet
       });
@@ -731,7 +647,6 @@ export default function App() {
     interactive: !serialState.connected && isSimulating,
     running: isSimActive && synced,
     fwState: fwSystemState,
-    fwSmoothVelocity,
     speed: velocity,
     motorCommand: signedMotorCommand,
     history: telemetryHistory,

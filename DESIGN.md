@@ -147,5 +147,5 @@ Light only. The app is used in lit classrooms and on projectors, where a light s
 - No emoji in buttons or headings.
 - No all-caps mono labels; no pulsing badges.
 - Cards never cover the track in the default view.
-- Do not load fonts or 3D assets from a CDN at runtime: everything is bundled (the app must work offline in a school).
+- Do not load fonts or 3D assets from a CDN at runtime: everything is bundled (the app must work offline in a school). The packaged app's Content Security Policy (`gui-src/vite.config.ts`) blocks anything not shipped with it.
 - Do not fake the physics: the scene must show what the firmware law (or the real device) is doing.

@@ -69,6 +69,23 @@ test("a Hapkit without its angle sensor is reported, and the message clears once
   await expect(alert).toHaveCount(0);
 });
 
+test("Start pressed right after a law switch sends the new law", async ({ page }) => {
+  await page.addInitScript(FAKE_HAPKIT);
+  await openApp(page);
+  await openTeacher(page);
+  await teacherPanel(page).getByRole("button", { name: "Connect Hapkit" }).click();
+  await expect(teacherPanel(page)).toContainText("Hapkit connected");
+  await page.keyboard.press("Escape");
+
+  // no wait between the two clicks: the switch to Law 3 may not have landed yet
+  await page.getByRole("button", { name: "3 Push back" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const sent = () => page.evaluate(() => (window as any).__sent as string[]);
+  await expect.poll(sent).toContain("W3,0.55,500,-500,8\n");
+  expect((await sent()).filter((s) => s.startsWith("W1,")), "Law 1 was not started").toEqual([]);
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+});
+
 test("a connected Hapkit drives the cart, Start/Stop talk to it, unplugging is reported", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

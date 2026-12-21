@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, Menu } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -10,65 +10,62 @@ let mainWindow;
 const DEV_SERVER_PORT = 3000; // same as the "dev" script in package.json
 const RELEASE_TIMEOUT_MS = 1000;
 
+// Dev mode loads the Vite dev server started by `npm run dev` (port 3000):
+// run `npm run dev`, then `npm run electron-dev` in a second terminal.
+const isDev = process.env.NODE_ENV === "development" || (!app.isPackaged && process.argv.includes("--dev"));
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
+    title: "Haptic Force Engine",
+    // The page uses only web APIs (Web Serial included): no Node.js in the renderer.
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
     },
-    backgroundColor: "#0F1012",
+    backgroundColor: "#dfe9ef", // --color-wall in src/index.css: no dark flash while loading
   });
 
-  // Intercept the Web Serial API selection event to auto-select and connect directly to COM ports
-  const ses = mainWindow.webContents.session;
+  const contents = mainWindow.webContents;
+  const ses = contents.session;
+
+  // The app is one page: never navigate away from it or open other windows.
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.on("will-navigate", (event) => event.preventDefault());
 
   // USB vendor IDs of Arduino boards (Arduino LLC / Arduino SRL). Laptops often
   // list Bluetooth or modem COM ports first, so prefer an Arduino port.
   const ARDUINO_VENDOR_IDS = ["2341", "2a03"];
   const isArduino = (p) => ARDUINO_VENDOR_IDS.includes(String(p.vendorId || "").toLowerCase().replace(/^0x/, ""));
 
+  // Web Serial's port picker: choose the port without asking.
   ses.on("select-serial-port", (event, portList, webContents, callback) => {
     event.preventDefault();
     if (portList && portList.length > 0) {
       // Prefer an Arduino board; otherwise a USB device (has a vendor ID); otherwise the first port.
       const selectedPort = portList.find(isArduino) || portList.find((p) => p.vendorId) || portList[0];
-      console.log(`[ELECTRON MASTER] Ports offered: ${portList.map((p) => `${p.displayName || p.portName} (vid ${p.vendorId || "-"})`).join(", ")}`);
-      console.log(`[ELECTRON MASTER] Auto-selecting Serial Device: ${selectedPort.displayName || selectedPort.portName} (ID: ${selectedPort.portId})`);
+      console.log(`[main] Ports offered: ${portList.map((p) => `${p.displayName || p.portName} (vid ${p.vendorId || "-"})`).join(", ")}`);
+      console.log(`[main] Auto-selecting serial device: ${selectedPort.displayName || selectedPort.portName} (ID: ${selectedPort.portId})`);
       callback(selectedPort.portId);
     } else {
-      console.log("[ELECTRON MASTER] No active physical COM ports discovered.");
+      console.log("[main] No COM ports found.");
       callback("");
     }
   });
 
-  // Grant the application automatic permission to communicate with any/all Serial ports
-  ses.setPermissionCheckHandler((webContents, permission) => {
-    if (permission === "serial") {
-      return true;
-    }
-    return false;
-  });
-
-  ses.setDevicePermissionHandler((details) => {
-    if (details.deviceType === "serial") {
-      return true;
-    }
-    return false;
-  });
-
-  // Dev mode loads the Vite dev server started by `npm run dev` (port 3000):
-  // run `npm run dev`, then `npm run electron-dev` in a second terminal.
-  const isDev = process.env.NODE_ENV === "development" || (!app.isPackaged && process.argv.includes("--dev"));
+  // Permissions: serial ports only. Electron grants every other permission
+  // (camera, microphone, notifications...) unless told otherwise.
+  ses.setPermissionCheckHandler((webContents, permission) => permission === "serial");
+  ses.setPermissionRequestHandler((webContents, permission, callback) => callback(permission === "serial"));
+  ses.setDevicePermissionHandler((details) => details.deviceType === "serial");
 
   if (isDev) {
     mainWindow.loadURL(`http://localhost:${DEV_SERVER_PORT}`);
-    mainWindow.webContents.openDevTools();
+    contents.openDevTools();
   } else {
-    // Standard relative extraction fallback for compiled standalone runtimes
-    const productionPath = path.resolve(__dirname, "dist", "index.html");
-    mainWindow.loadFile(productionPath);
+    mainWindow.loadFile(path.resolve(__dirname, "dist", "index.html"));
   }
 
   // Before the window closes, ask the page to release the motor (W3 with no
@@ -94,6 +91,10 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // No menu bar in the installed app: its View menu would let students reload
+  // the page or open DevTools. Dev mode keeps it.
+  if (!isDev) Menu.setApplicationMenu(null);
+
   createWindow();
 
   app.on("activate", () => {

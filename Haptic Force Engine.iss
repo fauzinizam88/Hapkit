@@ -4,10 +4,15 @@
 ; All paths are relative to this file, so it builds on any PC.
 
 #define MyAppName "Haptic Force Engine"
-#define MyAppVersion "2.0.0"
 #define MyAppPublisher "USM School of Mechanical Engineering"
 #define MyAppExeName "HapticForceEngine.exe"
 #define AppBuild "gui-src\dist-exe\HapticForceEngine-win32-x64"
+; The version comes from the packaged app, which takes it from gui-src/package.json:
+; change it there only.
+#define MyAppVersion GetStringFileInfo(AddBackslash(SourcePath) + AppBuild + "\" + MyAppExeName, "ProductVersion")
+#if MyAppVersion == ""
+  #error Build the app first (from gui-src: npm run dist-win): no version found in its .exe
+#endif
 
 [Setup]
 ; Keep this AppId: it is what lets 2.x install over (upgrade) an existing 1.0.0.

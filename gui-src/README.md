@@ -20,12 +20,24 @@ npx electron main.js
 
 No API keys or `.env` file are needed.
 
+For development with live reload, run `npm run dev` (Vite on port 3000), then `npm run electron-dev` in a second
+terminal. Dev mode keeps the menu bar and opens DevTools; the installed app has neither.
+
 ## Checks
 
 ```powershell
 npm run lint        # type check
-npm test            # unit tests (physics, serial encoding)
+npm test            # unit tests (physics, serial protocol, file encoding)
 npm run test:e2e    # Playwright end-to-end tests
+```
+
+GitHub Actions runs `lint`, `test` and `build` on every push (`.github/workflows/ci.yml`).
+
+The end-to-end tests against the real firmware are opt-in. They compile `HapticFirmware.ino` with Zig (downloaded
+on first use) and must run from PowerShell, not Git Bash:
+
+```powershell
+$env:HAPKIT_FIRMWARE_E2E = "1"; npm run test:e2e:firmware
 ```
 
 ## Build the Windows installer
@@ -37,7 +49,8 @@ npm run test:e2e    # Playwright end-to-end tests
    & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" "Haptic Force Engine.iss"
    ```
 
-   This writes `HapticForceEngine_Setup_<version>.exe` to the project root. Installers are not committed to
+   This writes `HapticForceEngine_Setup_<version>.exe` to the project root. The version is read from the packaged
+   app, which takes it from `package.json`: bump it there only (and in the user guide, `README.txt`). Installers are not committed to
    git (they exceed GitHub's 100 MB file limit).
 
 ## Contact

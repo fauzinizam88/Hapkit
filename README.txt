@@ -63,8 +63,14 @@ Using the app with the Hapkit:
    Arduino's USB port. The dot next to "Teacher" turns green when connected.
 3. Close the Teacher panel, choose a law (1, 2 or 3) and press "Start".
    Turning the Hapkit knob now moves the object on screen.
-4. "Stop" releases the motor. Switching laws also releases it until you
-   press "Start" again.
+4. "Stop" releases the motor. Switching laws, connecting, disconnecting
+   and closing the app also release it until you press "Start" again.
+   If the app is closed or crashes, the Hapkit's firmware lets go of the
+   motor by itself.
+
+Safety limits: the firmware caps the motor push in every law, and it
+ignores teacher settings outside safe ranges (for example, Law 1's
+cruise speed is limited to 70 out of 255).
 
 Without a Hapkit, the app runs a simulator: students drag the object on
 screen (or use the left and right arrow keys) instead of turning the knob.
@@ -85,8 +91,10 @@ screen (or use the left and right arrow keys) instead of turning the knob.
   wait 3 seconds, plug it back in and click "Connect Hapkit" again.
   Make sure the board has the 2.0.0 firmware (section 3).
 
-* The motor pushes when it should not: press "Stop". The reset button
-  on the Hapkit also re-zeroes the knob and restarts the current law.
+* The motor pushes when it should not: press "Stop", or close the app.
+  The reset button on the Hapkit also re-zeroes the knob and restarts
+  the current law. If the motor keeps pushing after the app is closed,
+  the board has older firmware: re-flash it (section 3).
 
 * Contact (also shown in the app: Teacher > Contact):
     Ir. Dr. Muhammad Iftishah Bin Ramdan

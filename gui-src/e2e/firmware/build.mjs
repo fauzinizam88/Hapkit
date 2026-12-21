@@ -8,7 +8,8 @@
 //   - CytronMotorDriver 1.0.1 (Cytron Technologies)
 //   - Zig 0.13.0, only if `zig` is not on PATH and $ZIG is not set
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,8 +46,13 @@ export async function buildFirmwareEmulator() {
   const zig = await findZig();
   const exe = join(CACHE, process.platform === "win32" ? "hapkit-firmware.exe" : "hapkit-firmware");
   const sources = [join(HERE, "harness.cpp"), ...LIBS.map((l) => join(CACHE, l.dir, l.cpp))];
-  const newest = Math.max(...[FIRMWARE, join(HERE, "Arduino.h"), join(HERE, "Wire.h"), ...sources].map((f) => statSync(f).mtimeMs));
-  if (existsSync(exe) && statSync(exe).mtimeMs > newest) return exe; // up to date
+  // Rebuild when any input's content changed. (Not file times: a file restored
+  // with an older timestamp would leave a stale emulator in place.)
+  const hash = createHash("sha256");
+  for (const f of [FIRMWARE, join(HERE, "Arduino.h"), join(HERE, "Wire.h"), ...sources]) hash.update(f).update(readFileSync(f));
+  const digest = hash.digest("hex");
+  const stamp = `${exe}.sha256`;
+  if (existsSync(exe) && existsSync(stamp) && readFileSync(stamp, "utf8") === digest) return exe; // up to date
 
   execFileSync(zig, [
     "c++", "-std=c++17", "-O1", "-w",
@@ -55,6 +61,7 @@ export async function buildFirmwareEmulator() {
     ...(process.platform === "win32" ? ["-lwinmm"] : ["-lpthread"]),
     "-o", exe,
   ], { stdio: "inherit" });
+  writeFileSync(stamp, digest);
   return exe;
 }
 

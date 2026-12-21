@@ -7,7 +7,6 @@ export enum ActiveTab {
   NEWTON_1 = "newton1",
   NEWTON_2 = "newton2",
   NEWTON_3 = "newton3",
-  HARDWARE = "hardware",
 }
 
 export interface Newton1Params {
@@ -35,17 +34,13 @@ export interface Newton3Params {
   UNLOCK_FORCE_THRESHOLD: number; // default 8
 }
 
+/** One point of the graph sheet's history (one per 20 ms loop tick). */
 export interface HapticTelemetry {
-  timestamp: number; // Relative ms
-  rawEncoder: number; // 0 to 4095
-  unwrappedPos: number; // continuous count
-  velocity: number; // count/s or count/ms
-  acceleration: number; // count/s^2
-  calculatedForce: number; // Theoretical force (-200 to 200 equivalent)
-  appliedForce: number; // Actual applied PWM force (capped at 200)
-  actionForce: number; // User side
-  reactionForce: number; // Wall side
-  theoreticalForce: number; // Perfect physics value
+  timestamp: number; // Date.now() ms
+  unwrappedPos: number; // encoder ticks, continuous
+  velocity: number; // ticks/s
+  appliedForce: number; // motor command applied, signed PWM
+  reactionForce: number; // Law 3: the wall's push on the object (signed PWM); 0 in other laws
 }
 
 export interface SerialPortWrapper {
@@ -53,12 +48,4 @@ export interface SerialPortWrapper {
   reader: any | null;
   writer: any | null;
   connected: boolean;
-  portInfo: string;
-}
-
-// Global browser declaration for Web Serial API
-declare global {
-  interface Window {
-    serial: any;
-  }
 }
