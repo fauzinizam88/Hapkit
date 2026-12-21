@@ -23,6 +23,15 @@ export const L3_MAX_FORCE = 140; // Law 3 wall cap
 export const L3_WALL_OFFSET = 45; // Law 3 base push as soon as a wall is touched
 export const CYTRON_MAX_PWM = 255; // CytronMD::setSpeed() limits its input to ±255
 
+// Safe ranges the firmware clamps every received setting to ("SAFE RANGES" in the .ino).
+// The Teacher panel uses the same limits.
+export const L1_MAX_CRUISE = L1_MAX_SPEED; // cruise speed is capped at the wall push
+export const MAX_RESOLUTION_DIVIDER = 1000;
+export const MAX_THRESHOLD = 100000;
+export const MAX_MASS_WEIGHT = 100;
+export const MAX_JITTER_FILTER = 0.999;
+export const MAX_STIFFNESS = 10;
+
 export type LawNumber = 1 | 2 | 3;
 
 /** Firmware runtime variables that persist between samples. */
@@ -49,16 +58,18 @@ export function firmwareReset(law: LawNumber): FirmwareState {
 const constrain = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 // Values the firmware parses with String::toInt()
 const toInt = (v: number) => Math.trunc(v);
+// The firmware's ClampDouble: NaN becomes the lower limit
+const clampFloat = (v: number, lo: number, hi: number) => (v >= lo ? Math.min(hi, v) : lo);
 
 /** Law 1: constant cruise. Mutates `s`. `rawPos` is the encoder's cumulative position. */
 export function stepLaw1(s: FirmwareState, rawPos: number, p: Newton1Params): FirmwareStep {
-  const divider = toInt(p.RESOLUTION_DIVIDER) || 1; // firmware would divide by zero here
-  const cruise = toInt(p.FIXED_CRUISE_SPEED);
+  const divider = constrain(toInt(p.RESOLUTION_DIVIDER) || 1, 1, MAX_RESOLUTION_DIVIDER);
+  const cruise = constrain(toInt(p.FIXED_CRUISE_SPEED), 0, L1_MAX_CRUISE);
   const upper = toInt(p.UPPER_WALL);
   const lower = toInt(p.LOWER_WALL);
-  const distance = toInt(p.DISTANCE_THRESHOLD);
-  const deadband = toInt(p.DEADBAND_THRESHOLD);
-  const unlock = toInt(p.UNLOCK_FORCE_THRESHOLD);
+  const distance = constrain(toInt(p.DISTANCE_THRESHOLD), 0, MAX_THRESHOLD);
+  const deadband = constrain(toInt(p.DEADBAND_THRESHOLD), 0, MAX_THRESHOLD);
+  const unlock = constrain(toInt(p.UNLOCK_FORCE_THRESHOLD), 0, MAX_THRESHOLD);
 
   const current = Math.trunc(Math.round(rawPos) / divider);
   const rawDiff = current - s.lastPosition;
@@ -92,11 +103,11 @@ export function stepLaw1(s: FirmwareState, rawPos: number, p: Newton1Params): Fi
 
 /** Law 2: velocity drag ("heavy mass"). Mutates `s`. */
 export function stepLaw2(s: FirmwareState, rawPos: number, p: Newton2Params): FirmwareStep {
-  const mass = p.K_reaction; // sent as HEAVY_MASS_WEIGHT
-  const filter = p.JITTER_KILL_FILTER;
+  const mass = clampFloat(p.K_reaction, 0, MAX_MASS_WEIGHT); // sent as HEAVY_MASS_WEIGHT
+  const filter = clampFloat(p.JITTER_KILL_FILTER, 0, MAX_JITTER_FILTER);
   const upper = toInt(p.UPPER_WALL);
   const lower = toInt(p.LOWER_WALL);
-  const unlock = toInt(p.UNLOCK_FORCE_THRESHOLD);
+  const unlock = constrain(toInt(p.UNLOCK_FORCE_THRESHOLD), 0, MAX_THRESHOLD);
 
   const current = Math.round(rawPos);
   const rawDiff = current - s.lastPosition;
@@ -126,13 +137,12 @@ export function stepLaw2(s: FirmwareState, rawPos: number, p: Newton2Params): Fi
 
 /** Law 3: stiff walls. Mutates `s`. */
 export function stepLaw3(s: FirmwareState, rawPos: number, p: Newton3Params): FirmwareStep {
-  const k = p.K_STIFF_WALL;
+  const k = clampFloat(p.K_STIFF_WALL, 0, MAX_STIFFNESS);
   const upper = toInt(p.UPPER_WALL);
   const lower = toInt(p.LOWER_WALL);
-  const unlock = toInt(p.UNLOCK_FORCE_THRESHOLD);
+  // UNLOCK_FORCE_THRESHOLD is sent in the W3 line but unused: a spring wall has nothing to unlock
 
   const current = Math.round(rawPos);
-  const rawDiff = current - s.lastPosition;
   s.lastPosition = current;
 
   let cmd = 0;
@@ -144,12 +154,10 @@ export function stepLaw3(s: FirmwareState, rawPos: number, p: Newton3Params): Fi
       const penetration = current - upper;
       uncapped = Math.trunc(-L3_WALL_OFFSET - penetration * k);
       cmd = constrain(uncapped, -L3_MAX_FORCE, L3_MAX_FORCE);
-      if (rawDiff < -unlock) s.lastPosition = current;
     } else if (current <= lower) {
       const penetration = current - lower;
       uncapped = Math.trunc(L3_WALL_OFFSET - penetration * k);
       cmd = constrain(uncapped, -L3_MAX_FORCE, L3_MAX_FORCE);
-      if (rawDiff > unlock) s.lastPosition = current;
     }
   }
   return { motorCommand: cmd, uncapped };

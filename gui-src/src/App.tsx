@@ -44,6 +44,11 @@ const HW_MAX_STEP = 4000; // ticks
 // Fastest hand speed carried into the simulated knob when the handle is let go
 const MAX_RELEASE_SPEED = 5000; // ticks/s
 
+// The firmware has no stop command. To let go of the motor on a real device,
+// send Law 3 with zero stiffness and walls far beyond any reachable position:
+// the firmware then commands 0 everywhere. Uses only the existing W3 line.
+const RELEASE_PACKET = "W3,0,2000000000,-2000000000,8\n";
+
 /**
  * Parse one line of firmware telemetry.
  * Firmware format (every 100 ms): "Position:1234,ActiveLaw:3,MotorPWM:-45,Millis:51200"
@@ -209,11 +214,7 @@ export default function App() {
     if (isSimActive && !serialState.connected) resetSimulatedFirmware(activeTabRef.current);
   }, [isSimActive]);
 
-  // Tab switching and exclusive mutual exclusion
-  // The firmware has no stop command. To let go of the motor on a real device,
-  // send Law 3 with zero stiffness and walls far beyond any reachable position:
-  // the firmware then commands 0 everywhere. Uses only the existing W3 line.
-  const RELEASE_PACKET = "W3,0,2000000000,-2000000000,8\n";
+  // Tab switching and exclusive mutual exclusion (see RELEASE_PACKET)
   const releaseMotor = () => {
     if (!serialState.connected || !serialState.writer) return;
     serialState.writer.write(new TextEncoder().encode(RELEASE_PACKET))
@@ -361,6 +362,8 @@ export default function App() {
         connected: true,
         portInfo: "Connected to Hardware",
       });
+      // The motor was just released, so the experiment is stopped: Start sends the law
+      setIsSimActive(false);
       setIsSimulating(false);
       setDeviceLost(false);
       addLog("sys", "System linked. Reading continuous haptic telemetry.");
@@ -466,9 +469,25 @@ export default function App() {
       connected: false,
       portInfo: "Disconnected",
     });
+    // Stop the experiment and start the simulated knob from 0, where the device was
+    // last re-zeroed: otherwise the simulator carries on from its old, stale position.
+    setIsSimActive(false);
+    resetSimulatedFirmware(activeTabRef.current);
     setIsSimulating(true);
     addLog("sys", "Serial connection closed. Reverted to high-fidelity Simulator Mode.");
   };
+
+  // Called by the Electron main process (main.js) just before the window closes:
+  // let go of the motor, so the device does not keep pushing with no app open.
+  useEffect(() => {
+    const w = window as unknown as { __hapkitReleaseMotor?: () => Promise<void> };
+    w.__hapkitReleaseMotor = async () => {
+      const { writer } = portHandlesRef.current;
+      if (!writer) return;
+      try { await writer.write(new TextEncoder().encode(RELEASE_PACKET)); } catch { /* port already gone */ }
+    };
+    return () => { delete w.__hapkitReleaseMotor; };
+  }, []);
 
   // Isolated Upload & Sync Handler
   const handleUploadSync = () => {

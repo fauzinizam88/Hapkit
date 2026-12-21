@@ -7,6 +7,9 @@ const __dirname = path.dirname(__filename);
 
 let mainWindow;
 
+const DEV_SERVER_PORT = 3000; // same as the "dev" script in package.json
+const RELEASE_TIMEOUT_MS = 1000;
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -55,17 +58,35 @@ function createWindow() {
     return false;
   });
 
-  // Force an explicit, absolute file system path check for production fallback
+  // Dev mode loads the Vite dev server started by `npm run dev` (port 3000):
+  // run `npm run dev`, then `npm run electron-dev` in a second terminal.
   const isDev = process.env.NODE_ENV === "development" || (!app.isPackaged && process.argv.includes("--dev"));
-  
+
   if (isDev) {
-    mainWindow.loadURL("http://localhost:5173");
+    mainWindow.loadURL(`http://localhost:${DEV_SERVER_PORT}`);
     mainWindow.webContents.openDevTools();
   } else {
     // Standard relative extraction fallback for compiled standalone runtimes
     const productionPath = path.resolve(__dirname, "dist", "index.html");
     mainWindow.loadFile(productionPath);
   }
+
+  // Before the window closes, ask the page to release the motor (W3 with no
+  // stiffness), so the Hapkit does not keep pushing with no app open. Wait at
+  // most RELEASE_TIMEOUT_MS: closing must never hang. The firmware also lets
+  // go by itself when the port closes; this covers boards with older firmware.
+  let released = false;
+  mainWindow.on("close", (event) => {
+    if (released) return;
+    event.preventDefault();
+    released = true;
+    const win = mainWindow;
+    const release = win.webContents
+      .executeJavaScript("window.__hapkitReleaseMotor ? window.__hapkitReleaseMotor() : null", true)
+      .catch(() => {});
+    const timeout = new Promise((resolve) => setTimeout(resolve, RELEASE_TIMEOUT_MS));
+    Promise.race([release, timeout]).finally(() => { if (!win.isDestroyed()) win.close(); });
+  });
 
   mainWindow.on("closed", () => {
     mainWindow = null;

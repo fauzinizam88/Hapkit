@@ -100,6 +100,13 @@ class Hapkit {
   hold(pos: number) { this.cmd(`#HOLD ${pos}`); }
   release() { this.cmd("#RELEASE"); }
   pressResetButton() { this.cmd("#BUTTON"); }
+  /** A line straight to the firmware, as if the app had sent it. */
+  sendLine(line: string) { this.cmd(line); }
+  /** Bytes to the firmware without the closing newline. */
+  sendPartial(text: string) { this.cmd(`#RAW ${text}`); }
+  /** The app closes / reopens the port (Serial reads false / true on the board). */
+  closePort() { this.cmd("#PORTCLOSE"); }
+  openPort() { this.cmd("#PORTOPEN"); }
   /** Move the hand from `from` to `to` in `steps`, `ms` apart. */
   async push(from: number, to: number, steps: number, ms = 20) {
     for (let i = 0; i <= steps; i++) { this.hold(from + ((to - from) * i) / steps); await this.page.waitForTimeout(ms); }
@@ -309,6 +316,78 @@ test("the speed number is steady while the cart cruises", async ({ page }) => {
     expect(mean).toBeLessThan(TRUE_SPEED * 1.05);
     expect(Math.min(...speeds), "no dips").toBeGreaterThan(TRUE_SPEED * 0.92);
     expect(Math.max(...speeds), "no spikes").toBeLessThan(TRUE_SPEED * 1.08);
+  } finally { hapkit.stop(); }
+});
+
+/** Connect, run Law 3 and press the knob into the right wall: the motor pushes back with -100. */
+async function pressIntoLaw3Wall(page: Page, hapkit: Hapkit) {
+  await connect(page, hapkit);
+  await page.getByRole("button", { name: "3 Push back" }).click();
+  await start(page);
+  await expect.poll(async () => (await hapkit.state()).k3).toBeCloseTo(0.55, 5);
+  await hapkit.push(0, 600, 10);
+  await expect.poll(async () => (await hapkit.state()).pwm).toBe(-100);
+}
+
+test("safety: the motor lets go when the app closes the port, and stays off until a new law arrives", async ({ page }) => {
+  const hapkit = new Hapkit(page);
+  try {
+    await pressIntoLaw3Wall(page, hapkit);
+
+    hapkit.closePort(); // the app quit or crashed
+    await expect.poll(async () => (await hapkit.state()).pwm).toBe(0);
+    expect((await hapkit.state()).systemState).toBe(0);
+    hapkit.hold(700); // deeper into the wall: still nothing
+    await page.waitForTimeout(150);
+    expect((await hapkit.state()).pwm).toBe(0);
+
+    hapkit.openPort(); // reopening alone does not restart the law
+    await page.waitForTimeout(150);
+    expect((await hapkit.state()).pwm).toBe(0);
+
+    hapkit.sendLine("W3,0.55,500,-500,8"); // a new law line arms it again (position re-zeroed)
+    await expect.poll(async () => (await hapkit.state()).systemState).toBe(1);
+    await hapkit.push(0, 600, 10);
+    await expect.poll(async () => (await hapkit.state()).pwm).toBe(-100);
+    hapkit.release();
+  } finally { hapkit.stop(); }
+});
+
+test("safety: half a line does not freeze the control loop", async ({ page }) => {
+  const hapkit = new Hapkit(page);
+  try {
+    await pressIntoLaw3Wall(page, hapkit);
+    hapkit.sendPartial("W3,0.55"); // the rest never comes
+    hapkit.hold(0); // back between the walls: the push must stop at once
+    // (with Serial.readStringUntil the loop waited 1 s for the newline)
+    await expect.poll(async () => (await hapkit.state()).pwm, { timeout: 400, intervals: [50] }).toBe(0);
+    hapkit.release();
+  } finally { hapkit.stop(); }
+});
+
+test("safety: out-of-range settings are clamped, and walls in the wrong order are ignored", async ({ page }) => {
+  const hapkit = new Hapkit(page);
+  try {
+    await connect(page, hapkit);
+
+    hapkit.sendLine("W1,255,230,-480,0,-5,-3,-4");
+    await expect.poll(async () => (await hapkit.state()).activeLaw).toBe(1);
+    expect(await hapkit.state()).toMatchObject({ cruise: 70, divider: 1, distance: 0, deadband: 0, l1Unlock: 0, l1Upper: 230, l1Lower: -480 });
+
+    hapkit.sendLine("W2,-6,1.5,100,200,-1"); // negative mass, filter of 1.5, upper wall below lower wall
+    await expect.poll(async () => (await hapkit.state()).activeLaw).toBe(2);
+    const s2 = await hapkit.state();
+    expect(s2.mass).toBe(0);
+    expect(s2.filter).toBeCloseTo(0.999, 5);
+    expect(s2).toMatchObject({ l2Upper: 5000, l2Lower: -5000, l2Unlock: 0 });
+
+    hapkit.sendLine("W3,-1,-500,500,8"); // negative stiffness, walls swapped
+    await expect.poll(async () => (await hapkit.state()).activeLaw).toBe(3);
+    expect(await hapkit.state()).toMatchObject({ k3: 0, l3Upper: RELEASED.l3Upper, l3Lower: RELEASED.l3Lower });
+
+    hapkit.sendLine("W3,nan,500,-500,8");
+    await expect.poll(async () => (await hapkit.state()).l3Upper).toBe(500);
+    expect((await hapkit.state()).k3).toBe(0);
   } finally { hapkit.stop(); }
 });
 

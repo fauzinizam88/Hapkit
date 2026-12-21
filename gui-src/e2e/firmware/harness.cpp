@@ -9,6 +9,9 @@
 //           #RELEASE      hand lets go
 //           #STATE        print "#STATE {json}" with the firmware's variables
 //           #BUTTON       press and release the reset button on pin 3
+//           #RAW <text>   bytes for the firmware's Serial without a closing '\n'
+//           #PORTCLOSE    the app closes the port (quits or crashes): Serial reads false
+//           #PORTOPEN     the app opens the port again
 //           #QUIT         exit
 // stdout: the firmware's Serial output, plus "#..." harness lines.
 #include <atomic>
@@ -115,7 +118,9 @@ static std::mutex mtx;
 static std::deque<char> rx;                 // bytes for the firmware
 static std::deque<std::string> commands;    // '#' lines for the harness
 static std::atomic<bool> running{true};
+static std::atomic<bool> hostOpen{true};    // the app holds the port open (DTR raised)
 
+HostSerial::operator bool() const { return hostOpen; }
 int HostSerial::available() { std::lock_guard<std::mutex> g(mtx); return (int)rx.size(); }
 int HostSerial::read() {
   std::lock_guard<std::mutex> g(mtx);
@@ -172,6 +177,12 @@ static void runCommand(const std::string& c) {
   } else if (c == "#RELEASE") { held = false; }
   else if (c == "#STATE") { printState(); }
   else if (c == "#BUTTON") { buttonDown = true; loop(); buttonDown = false; }
+  else if (c.rfind("#RAW ", 0) == 0) {
+    std::lock_guard<std::mutex> g(mtx);
+    for (char ch : c.substr(5)) rx.push_back(ch); // no '\n': half a line
+  }
+  else if (c == "#PORTCLOSE") { hostOpen = false; }
+  else if (c == "#PORTOPEN") { hostOpen = true; }
   else if (c == "#QUIT") { running = false; }
 }
 

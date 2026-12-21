@@ -6,7 +6,7 @@
   "main": "main.js",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "electron-dev": "electron main.js",
+    "electron-dev": "electron main.js --dev",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
